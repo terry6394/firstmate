@@ -28,27 +28,48 @@ This skill owns the operational procedure; the Luxeway project remains the owner
 
 Choose `UAT_SINCE_UTC` as an ISO-8601 UTC instant immediately before the captain sent the message.
 If the message has not been sent yet, record the current UTC time before asking the captain to send it.
-If it was already sent and the time is unclear, use the captain's best known send time rather than pretending a later observation is a pre-send baseline.
+If it was already sent, use a known pre-send time and run the pre-check immediately.
+If no reliable pre-send time is available, the receipt can still be classified from a conservative earlier bound, but a new-mail release pass is inconclusive because no transition baseline can be proved.
 
 Run this read-only pre-check.
 It proves both services are running, reads the currently configured mailbox and fixed interval from the worker, and records the latest receipt and active release without exposing the account or private page path.
 
 ```bash
 export UAT_SINCE_UTC='YYYY-MM-DDTHH:MM:SS+00:00'
-ssh -o BatchMode=yes -o ConnectTimeout=10 luxeway-inventory-vps 'set -eu
+ssh -o BatchMode=yes -o ConnectTimeout=10 luxeway-inventory-vps sh -s -- "$UAT_SINCE_UTC" <<'REMOTE'
+set -eu
+since=$1
 cd /srv/luxeway-inventory-alert/compose-app
 running=$(docker compose ps --status running --services | LC_ALL=C sort)
 test "$running" = "$(printf "web\nworker")"
 test "$(docker inspect --format "{{.State.Health.Status}}" "$(docker compose ps -q worker)")" = healthy
 test "$(docker inspect --format "{{.State.Health.Status}}" "$(docker compose ps -q web)")" = healthy
-docker compose exec -T worker python - <<'"'"'PY'"'"'
+docker compose exec -T worker python - "$since" <<'PY'
 import json
+import sys
+from datetime import datetime
 from pathlib import Path
 from scripts.inventory_intake.config import load_config
 from scripts.inventory_intake.storage import IntakeStorage
 
+since = datetime.fromisoformat(sys.argv[1])
+if since.tzinfo is None:
+    raise SystemExit("UAT_SINCE_UTC must be timezone-aware")
 config = load_config(Path("/etc/inventory-alert/intake.json"))
 storage = IntakeStorage(config)
+
+def load_active_release():
+    manifest = json.loads(
+        Path("/srv/releases/current/release-manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    return {
+        key: manifest[key]
+        for key in ("report_date", "revision", "built_at_utc")
+    }
+
+active_release_before = load_active_release()
 receipts = []
 for path in storage.receipts_root.glob("*/*.json"):
     if path.parent.name.isdigit() and path.stem.isdigit():
@@ -58,26 +79,34 @@ for path in storage.receipts_root.glob("*/*.json"):
         if receipt is not None:
             receipts.append(receipt)
 latest = max(receipts, key=lambda item: item["processed_at_utc"], default=None)
-manifest = json.loads(
-    Path("/srv/releases/current/release-manifest.json").read_text(encoding="utf-8")
+post_since_receipt_count = sum(
+    datetime.fromisoformat(receipt["processed_at_utc"]) >= since
+    for receipt in receipts
 )
+active_release = load_active_release()
 print(json.dumps({
     "mailbox": config.imap["mailbox"],
     "poll_every_seconds": config.data["schedule"]["poll_every_seconds"],
+    "post_since_receipt_count": post_since_receipt_count,
+    "transition_baseline_ready": (
+        post_since_receipt_count == 0
+        and active_release_before == active_release
+    ),
     "latest_receipt": None if latest is None else {
         key: latest.get(key)
         for key in ("processed_at_utc", "uidvalidity", "uid", "outcome")
     },
-    "active_release": {
-        key: manifest[key]
-        for key in ("report_date", "revision", "built_at_utc")
-    },
+    "active_release": active_release,
 }, ensure_ascii=False, sort_keys=True))
-PY'
+PY
+REMOTE
 ```
 
 Stop and report an operational failure if SSH fails, either service is absent, worker health is not healthy, the configured interval is not `300`, or the baseline cannot be read safely.
 Do not remediate during UAT inspection.
+Save the emitted `active_release` as the pre-transition identity only when the time is reliably pre-send and `transition_baseline_ready` is true.
+If readiness is false, a terminal receipt already exists or the manifest changed during the snapshot, so the current identity is not a valid pre-transition baseline.
+Continue only to classify the correlated terminal receipt, and report an accepted result as inconclusive rather than claiming that the release changed.
 
 ## 2. Observe the new terminal intake and release state
 
@@ -158,6 +187,7 @@ Classify the correlated receipt as follows.
 
 - `accepted` means a new valid report set was committed.
   Require the matching date and revision to show `build=succeeded`, `release=published`, `job_status=succeeded`, and `active_reference=true` before calling the release successful.
+  A new-mail pass also requires a valid pre-transition baseline and a final active report date and revision that both differ from that saved identity.
 - `duplicate` means the new UID carried an already accepted report-set identity.
   This is the expected idempotent result for the same valid content and must not create another revision or rebuild the release.
   It passes a deliberate duplicate test, but it does not pass a test intended to publish new data.
@@ -420,14 +450,14 @@ raise SystemExit(0 if match else 1)
 PY'
 ```
 
-The stable page passes only when it returns HTTP 200 and its report date and revision exactly match both the accepted receipt and the worker's active release.
+The stable page passes only when it returns HTTP 200, its report date and revision exactly match both the accepted receipt and the worker's active release, and both identity fields differ from the valid pre-transition baseline.
 Never reveal the derived route in chat, notes, logs, or tracked files.
 
 ## 5. Report the UAT result
 
 Give the captain one concise sanitized conclusion.
 
-- Pass for new mail: state the accepted report date and revision and confirm that build, publication, activation, and the stable page all match.
+- Pass for new mail: state the accepted report date and revision and confirm that both changed from the valid pre-transition baseline and that build, publication, activation, and the stable page all match.
 - Pass for a deliberate replay: state that the new mail was correctly classified as duplicate and caused no new revision or release.
 - Fail for ignored mail: state only that the configured mailbox ignored it and name the safe reason code in plain language.
 - Fail for rejected mail: state the plain-language rejection reason and only the bounded facts needed to correct it, such as subject date versus validated CUS date or the attachment-count mismatch.

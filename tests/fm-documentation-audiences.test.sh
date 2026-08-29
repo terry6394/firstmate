@@ -91,13 +91,14 @@ write_fixture_inventory() {
 {
   "version": 1,
   "scope": {"trackedPatterns": ["*.md", "*.mdx", "*.rst", "*.txt", "docs/examples/*"]},
-  "allowedAudiences": ["public-product", "operator-current", "maintainer-verification"],
+  "allowedAudiences": ["public-product", "operator-current", "maintainer-verification", "agent-runtime"],
   "setupAudiences": ["public-product", "operator-current"],
   "readmeSetupTargets": ["docs/setup.md"],
   "requiredOwnerPointers": [
     {"source": "README.md", "target": "docs/policy.md"}
   ],
   "surfaces": [
+    {"path": ".agents/skills/example/SKILL.md", "audience": "agent-runtime"},
     {"path": "README.md", "audience": "public-product"},
     {"path": "docs/evidence.md", "audience": "maintainer-verification"},
     {"path": "docs/policy.md", "audience": "operator-current"},
@@ -109,9 +110,10 @@ JSON
 
 test_local_links_and_no_keyword_heuristic() {
   local repo="$TMP_ROOT/fixture"
-  mkdir -p "$repo/docs"
+  mkdir -p "$repo/.agents/skills/example" "$repo/docs"
   git -C "$repo" init -q
   printf '%s\n' '[Setup](docs/setup.md) [Policy](docs/policy.md)' > "$repo/README.md"
+  printf '%s\n' '# Example agent skill' > "$repo/.agents/skills/example/SKILL.md"
   printf '%s\n' '# Setup' > "$repo/docs/setup.md"
   printf '%s\n' '# Policy' > "$repo/docs/policy.md"
   cat > "$repo/docs/evidence.md" <<'MD'
@@ -124,15 +126,22 @@ test_local_links_and_no_keyword_heuristic() {
 Observed version 1.2.3 on branch `fm/example`.
 MD
   write_fixture_inventory "$repo"
-  git -C "$repo" add README.md docs
+  git -C "$repo" add .agents README.md docs
   "$CHECK" --root "$repo" >/dev/null \
     || fail "structural checker rejected legitimate maintainer evidence prose"
+
+  mkdir -p "$repo/.agents/skills/unclassified"
+  printf '%s\n' '# Unclassified agent skill' > "$repo/.agents/skills/unclassified/SKILL.md"
+  git -C "$repo" add .agents/skills/unclassified/SKILL.md
+  run_expect_failure "unclassified: .agents/skills/unclassified/SKILL.md" \
+    "$CHECK" --root "$repo"
+  git -C "$repo" rm --cached -q -f .agents/skills/unclassified/SKILL.md
 
   printf '%s\n' '[Setup](docs/setup.md) [Policy](docs/policy.md) [Broken](docs/missing.bin)' \
     > "$repo/README.md"
   git -C "$repo" add README.md
   run_expect_failure "unresolved local link" "$CHECK" --root "$repo"
-  pass "local links resolve while dates, versions, commands, and incident prose remain semantically reviewed"
+  pass "agent skills require classification while links and evidence prose remain structurally valid"
 }
 
 test_repository_inventory_passes
