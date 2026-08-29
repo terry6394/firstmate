@@ -110,12 +110,12 @@ Continue only to classify the correlated terminal receipt, and report an accepte
 
 ## 2. Observe the new terminal intake and release state
 
-The worker starts cycles on fixed 300-second boundaries.
+The worker runs once when its service starts, then schedules cycles at a fixed 300-second monotonic rate without catch-up.
 A message normally waits zero to 300 seconds for the next cycle, plus bounded IMAP retry, download, CUS validation, build, and release time.
-Do not claim failure before one full boundary and its processing time have elapsed.
-If the first post-send boundary has no new receipt, inspect one further boundary before reporting that the configured mailbox did not expose a new terminal message.
+Do not claim failure before one full 300-second interval and its processing time have elapsed after the send.
+If the first post-send cycle opportunity has no new receipt, inspect after one further 300-second interval before reporting that the configured mailbox did not expose a new terminal message.
 
-Run the following after a boundary.
+Run the following after a scheduled cycle opportunity.
 The deployed logs are intentionally sanitized, and the receipt query emits only the terminal classification and release-relevant fields.
 
 ```bash
@@ -195,7 +195,7 @@ Classify the correlated receipt as follows.
   Ignored mail has a receipt but no quarantine raw message.
 - `rejected` means a candidate reached validation and was terminally quarantined.
   Use the private rejection metadata procedure below.
-- No new receipt after two boundaries is a failed or inconclusive UAT, not acceptance.
+- No new receipt after two post-send cycle opportunities is a failed or inconclusive UAT, not acceptance.
   Report that the running worker saw no new terminal message in its configured mailbox and do not query IMAP by another path.
 
 One worker cycle can report an intake failure while safely leaving the previous release active.
@@ -464,5 +464,5 @@ Give the captain one concise sanitized conclusion.
 - Operational failure: state which read-only check could not be completed and that no production state was changed.
 
 A rejected receipt is immutable and terminal for that mailbox UID.
-If the captain says the rejected message is already processed, ask for a corrected new message and inspect the new UID after the next fixed boundary.
+If the captain says the rejected message is already processed, ask for a corrected new message and inspect the new UID after the next scheduled cycle opportunity.
 Never try to reprocess the rejected UID, edit its receipt or quarantine, change mail flags, or mutate the message in place.
