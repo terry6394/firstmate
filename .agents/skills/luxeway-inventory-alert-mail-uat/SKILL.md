@@ -30,6 +30,8 @@ Choose `UAT_SINCE_UTC` as an ISO-8601 UTC instant immediately before the captain
 If the message has not been sent yet, record the current UTC time before asking the captain to send it.
 If it was already sent, use a known pre-send time and run the pre-check immediately.
 If no reliable pre-send time is available, the receipt can still be classified from a conservative earlier bound, but a new-mail release pass is inconclusive because no transition baseline can be proved.
+Record the message-specific facts the captain already knows, such as the intended report date, exact decoded subject, attachment filenames, and validation-relevant report facts.
+At least one recorded fact must distinguish this message from other plausible mailbox traffic; do not request a Message-ID, raw-message data, hashes, or attachment payloads.
 
 Run this read-only pre-check.
 It proves both services are running, reads the currently configured mailbox and fixed interval from the worker, and records the latest receipt and active release without exposing the account or private page path.
@@ -148,13 +150,32 @@ for path in storage.receipts_root.glob("*/*.json"):
         continue
     processed = datetime.fromisoformat(receipt["processed_at_utc"])
     if processed >= since:
-        receipts.append({
+        receipt_view = {
             key: receipt.get(key)
             for key in (
                 "processed_at_utc", "uidvalidity", "uid", "outcome",
                 "reason_codes", "report_date", "revision", "receive_date",
             )
-        })
+        }
+        if receipt["outcome"] in ("accepted", "duplicate"):
+            manifest = storage.verify_revision(
+                receipt["report_date"], receipt["revision"]
+            )
+            receipt_view["identity_facts"] = {
+                "attachment_count": len(manifest["reports"]),
+                "attachment_filenames": [
+                    report["original_filename"]
+                    for report in manifest["reports"]
+                ],
+                "validation_facts": {
+                    "report_date": manifest["period_contract"]["common_end_date"],
+                    "periods_days": [
+                        report["days"]
+                        for report in manifest["reports"]
+                    ],
+                },
+            }
+        receipts.append(receipt_view)
 status = storage.status()
 release_status = [
     {
@@ -181,8 +202,13 @@ PY
 REMOTE
 ```
 
-Correlate the receipt with the captain's send time and the first worker cycle that could have seen it.
-If several post-baseline receipts make attribution ambiguous, report the UAT as inconclusive rather than guessing that the newest one is the captain's message.
+Treat every post-baseline receipt as a candidate until its safe identity facts match the message-specific facts recorded from the captain.
+Timing, an increasing UID, cycle proximity, outcome, and the presence of exactly one receipt are not identity evidence.
+For `accepted` and `duplicate`, use the receipt's report date and emitted attachment and validation facts.
+For `rejected`, use the bounded inspection in section 3 when the reason alone is not message-specific.
+An `ignored` receipt retains no safe message identity facts, so never attribute it to the captain's message from timing alone.
+If a candidate lacks distinguishing identity evidence or conflicts with the recorded facts, keep observing through the second cycle opportunity instead of classifying it as the UAT result.
+If no attributable receipt appears by then, or if several candidates remain plausible, report the UAT as inconclusive rather than guessing.
 Classify the correlated receipt as follows.
 
 - `accepted` means a new valid report set was committed.
@@ -193,10 +219,11 @@ Classify the correlated receipt as follows.
   It passes a deliberate duplicate test, but it does not pass a test intended to publish new data.
 - `ignored` means the message was not a candidate, normally because the sender or decoded subject did not match the configured intake.
   Ignored mail has a receipt but no quarantine raw message.
+  Distinguish the receipt as ignored, but do not turn it into the captain's UAT result without safe identity evidence.
 - `rejected` means a candidate reached validation and was terminally quarantined.
   Use the private rejection metadata procedure below.
-- No new receipt after two post-send cycle opportunities is a failed or inconclusive UAT, not acceptance.
-  Report that the running worker saw no new terminal message in its configured mailbox and do not query IMAP by another path.
+- No attributable receipt after two post-send cycle opportunities is a failed or inconclusive UAT, not acceptance.
+  Report that the running worker exposed no safely attributable terminal message in its configured mailbox and do not query IMAP by another path.
 
 One worker cycle can report an intake failure while safely leaving the previous release active.
 Do not confuse an unchanged healthy page with acceptance of the new email.
@@ -459,7 +486,7 @@ Give the captain one concise sanitized conclusion.
 
 - Pass for new mail: state the accepted report date and revision and confirm that both changed from the valid pre-transition baseline and that build, publication, activation, and the stable page all match.
 - Pass for a deliberate replay: state that the new mail was correctly classified as duplicate and caused no new revision or release.
-- Fail for ignored mail: state only that the configured mailbox ignored it and name the safe reason code in plain language.
+- Inconclusive for an uncorrelated ignored receipt: state only that the configured mailbox recorded an ignored candidate but retained no safe evidence that attributes it to the captain's message.
 - Fail for rejected mail: state the plain-language rejection reason and only the bounded facts needed to correct it, such as subject date versus validated CUS date or the attachment-count mismatch.
 - Operational failure: state which read-only check could not be completed and that no production state was changed.
 
