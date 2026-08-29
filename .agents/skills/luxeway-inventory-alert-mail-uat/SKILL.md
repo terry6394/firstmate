@@ -163,10 +163,6 @@ for path in storage.receipts_root.glob("*/*.json"):
             )
             receipt_view["identity_facts"] = {
                 "attachment_count": len(manifest["reports"]),
-                "attachment_filenames": [
-                    report["original_filename"]
-                    for report in manifest["reports"]
-                ],
                 "validation_facts": {
                     "report_date": manifest["period_contract"]["common_end_date"],
                     "periods_days": [
@@ -175,6 +171,11 @@ for path in storage.receipts_root.glob("*/*.json"):
                     ],
                 },
             }
+            if receipt["outcome"] == "accepted":
+                receipt_view["identity_facts"]["attachment_filenames"] = [
+                    report["original_filename"]
+                    for report in manifest["reports"]
+                ]
         receipts.append(receipt_view)
 status = storage.status()
 release_status = [
@@ -204,7 +205,10 @@ REMOTE
 
 Treat every post-baseline receipt as a candidate until its safe identity facts match the message-specific facts recorded from the captain.
 Timing, an increasing UID, cycle proximity, outcome, and the presence of exactly one receipt are not identity evidence.
-For `accepted` and `duplicate`, use the receipt's report date and emitted attachment and validation facts.
+For `accepted`, use the receipt's report date and emitted attachment and validation facts.
+For `duplicate`, use only the emitted report date, attachment count, and validation facts, which are invariant under report-set deduplication.
+The accepted manifest's filenames belong to the original message and are intentionally not emitted for a duplicate replay.
+If filenames are the only distinguishing facts recorded for a duplicate, attribution is unprovable and the result remains inconclusive.
 For `rejected`, use the bounded inspection in section 3 when the reason alone is not message-specific.
 An `ignored` receipt retains no safe message identity facts, so never attribute it to the captain's message from timing alone.
 If a candidate lacks distinguishing identity evidence or conflicts with the recorded facts, keep observing through the second cycle opportunity instead of classifying it as the UAT result.
