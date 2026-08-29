@@ -302,6 +302,7 @@ Do not print exception text or speculate beyond the reason and validated facts.
 Use the following only when the reason code alone cannot tell the captain what to correct.
 It reads the integrity-checked quarantine entry in memory and emits only the sender, decoded subject, attachment count, attachment filenames, and validation facts.
 It never emits body text or attachment payloads.
+It serializes non-ASCII code points as JSON escapes so untrusted formatting controls cannot reorder the displayed evidence.
 
 ```bash
 ssh -o BatchMode=yes luxeway-inventory-vps sh -s -- "$UAT_SINCE_UTC" <<'REMOTE'
@@ -419,7 +420,7 @@ print(json.dumps({
     "attachment_count": len(attachments),
     "attachment_filenames": [part.get_filename() for part in attachments],
     "validation_facts": facts,
-}, ensure_ascii=False, sort_keys=True))
+}, ensure_ascii=True, sort_keys=True))
 PY
 REMOTE
 ```
