@@ -107,6 +107,7 @@ REMOTE
 Stop and report an operational failure if SSH fails, either service is absent, worker health is not healthy, the configured interval is not `300`, or the baseline cannot be read safely.
 Do not remediate during UAT inspection.
 Save the emitted `active_release` as the pre-transition identity only when the time is reliably pre-send and `transition_baseline_ready` is true.
+Treat `(report_date, revision)` as one composite release identity because revision labels are scoped within each report date.
 If readiness is false, a terminal receipt already exists or the manifest changed during the snapshot, so the current identity is not a valid pre-transition baseline.
 Continue only to classify the correlated terminal receipt, and report an accepted result as inconclusive rather than claiming that the release changed.
 
@@ -217,7 +218,7 @@ Classify the correlated receipt as follows.
 
 - `accepted` means a new valid report set was committed.
   Require the matching date and revision to show `build=succeeded`, `release=published`, `job_status=succeeded`, and `active_reference=true` before calling the release successful.
-  A new-mail pass also requires a valid pre-transition baseline and a final active report date and revision that both differ from that saved identity.
+  A new-mail pass also requires a valid pre-transition baseline and a final composite `(report_date, revision)` identity that differs from the saved identity.
 - `duplicate` means the new UID carried an already accepted report-set identity.
   This is the expected idempotent result for the same valid content and must not create another revision or rebuild the release.
   It passes a deliberate duplicate test, but it does not pass a test intended to publish new data.
@@ -481,14 +482,14 @@ raise SystemExit(0 if match else 1)
 PY'
 ```
 
-The stable page passes only when it returns HTTP 200, its report date and revision exactly match both the accepted receipt and the worker's active release, and both identity fields differ from the valid pre-transition baseline.
+The stable page passes only when it returns HTTP 200, its report date and revision exactly match both the accepted receipt and the worker's active release, and its composite identity differs from the valid pre-transition baseline.
 Never reveal the derived route in chat, notes, logs, or tracked files.
 
 ## 5. Report the UAT result
 
 Give the captain one concise sanitized conclusion.
 
-- Pass for new mail: state the accepted report date and revision and confirm that both changed from the valid pre-transition baseline and that build, publication, activation, and the stable page all match.
+- Pass for new mail: state the accepted report date and revision and confirm that the composite identity changed from the valid pre-transition baseline and that build, publication, activation, and the stable page all match.
 - Pass for a deliberate replay: state that the new mail was correctly classified as duplicate and caused no new revision or release.
 - Inconclusive for an uncorrelated ignored receipt: state only that the configured mailbox recorded an ignored candidate but retained no safe evidence that attributes it to the captain's message.
 - Fail for rejected mail: state the plain-language rejection reason and only the bounded facts needed to correct it, such as subject date versus validated CUS date or the attachment-count mismatch.
