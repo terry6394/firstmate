@@ -1,0 +1,7 @@
+ok - real Pi SDK 0.84.3 accepts the branch session construction and preserves an unpromptable wake
+ok - real Pi SDK 0.84.3 rejects a post-construction 429 to watcher-owned main delivery without losing its durable row
+ok - real Pi SDK 0.84.3 applies an explicit branch model on create and over a reopened session's recorded model
+ok - real Pi SDK 0.84.3 reports its own supported effort levels and applies an explicit branch effort over a reopened session's recorded level
+ok - real Pi SDK 0.84.3 immediately renders appendEntry in the active transcript, persists it across reopen, and excludes it from model context
+ok - real Pi SDK 0.84.3 queues a streaming-time watcher wake without before_agent_start, keeps the successor chain, and surfaces consumption of both follow-ups
+ok - real Pi SDK 0.84.3 actively delivers new idle outcomes, filters stale queued requests, and flags refused acknowledgements as tool errors without advancing the store

@@ -1,0 +1,19 @@
+not ok - new captain membership must wake idle main without overlapping an in-flight processing request: node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: new captain row stranded behind idle nextTurn
+
+3 !== 4
+
+    at file:///Users/cyril/.no-mistakes/worktrees/1531f58e275b/01M27GN1S45ZRZKSM67DPEJ8JT/[eval1]:42:8
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 3,
+  expected: 4,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.13.1: expected exit 0, got 1

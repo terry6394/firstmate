@@ -1,0 +1,9 @@
+not ok - new captain membership must wake idle main without overlapping an in-flight processing request: file:///Users/cyril/.no-mistakes/worktrees/1531f58e275b/01M27GN1S45ZRZKSM67DPEJ8JT/[eval1]:46
+assert.notEqual(active.details.processingRequestId, oldNext.details.processingRequestId);
+                               ^
+
+TypeError: Cannot read properties of undefined (reading 'processingRequestId')
+    at file:///Users/cyril/.no-mistakes/worktrees/1531f58e275b/01M27GN1S45ZRZKSM67DPEJ8JT/[eval1]:46:32
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+Node.js v24.13.1: expected exit 0, got 1
